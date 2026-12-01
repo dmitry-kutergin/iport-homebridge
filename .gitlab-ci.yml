@@ -82,7 +82,13 @@ publish:
 
       # Stage-only token: the version is uploaded but NOT live until a
       # maintainer approves it on npmjs.com with 2FA.
-      npm stage publish --access public --tag "$DIST_TAG"
+      if ! OUT=$(npm stage publish --access public --tag "$DIST_TAG" 2>&1); then
+        echo "$OUT"; exit 1
+      fi
+      echo "$OUT"
+      # e.g. "+ homebridge-iport-bezel@1.1.2 (staged with id d53e0177-...)"
+      STAGE_ID=$(echo "$OUT" | sed -n 's/.*staged with id \([0-9a-fA-F-]*\).*/\1/p' | head -n1)
+      STAGE_ID=${STAGE_ID:-<stage-id>}
 
       Y='\033[1;33m'; R='\033[1;31m'; C='\033[1;36m'; N='\033[0m'
       LINE='################################################################################'
@@ -95,8 +101,10 @@ publish:
       printf "${R}##${N}\n"
       printf "${R}##${N}   ${C}https://www.npmjs.com/settings/${NPM_USER}/staged-packages${N}\n"
       printf "${R}##${N}\n"
-      printf "${R}##${N}   or from a terminal:  npm stage list ${PKG_NAME}\n"
-      printf "${R}##${N}                        npm stage approve <stage-id>\n"
+      printf "${R}##${N}   Stage ID: ${Y}${STAGE_ID}${N}\n"
+      printf "${R}##${N}\n"
+      printf "${R}##${N}   or from a terminal (npm >= 12):\n"
+      printf "${R}##${N}     ${C}npm stage approve ${STAGE_ID}${N}\n"
       printf "${R}##${N}\n"
       printf "${R}%s\n%s${N}\n\n" "$LINE" "$LINE"
 
