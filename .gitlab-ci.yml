@@ -1,11 +1,15 @@
 # CI for homebridge-iport-bezel (https://www.npmjs.com/package/homebridge-iport-bezel)
 #
 # - build: runs on every branch push and merge request (type-check + compile)
-# - publish: runs on tags like v1.2.3; publishes to the public npm registry
+# - publish: runs on tags like v1.2.3; STAGES the release on npm
+#            (`npm stage publish`). It goes live only after you approve it at
+#            https://www.npmjs.com/settings/dkutergin/staged-packages with 2FA.
+#            The job ends "passed with warnings" as a reminder.
 #
 # Required CI/CD variable (Settings > CI/CD > Variables):
-#   NPM_TOKEN  - npm granular access token with read/write on homebridge-iport-bezel
-#                (mark it Masked + Protected; tags v* must be protected)
+#   NPM_TOKEN  - npm granular access token, "Read and write (stage only)" on
+#                homebridge-iport-bezel, max 90 days - renew before it expires
+#                (mark it Masked + Protected; tags v* are protected)
 
 default:
   image: node:20
@@ -41,7 +45,11 @@ build:
 
 publish:
   stage: publish
+  image: node:24
   needs: [build]
+  variables:
+    NPM_CLI_VERSION: "12.2.3" # first major with `npm stage publish`; needs Node >=22.22/24.15
+    NPM_USER: dkutergin
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+.*$/
   script:
@@ -64,10 +72,35 @@ publish:
       fi
 
       echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
+      npm install -g "npm@${NPM_CLI_VERSION}"
       npm ci
       # Pre-release versions (e.g. 1.2.0-beta.1) go to the 'next' dist-tag
       case "$PKG_VERSION" in
         *-*) DIST_TAG=next ;;
         *)   DIST_TAG=latest ;;
       esac
-      npm publish --access public --tag "$DIST_TAG"
+
+      # Stage-only token: the version is uploaded but NOT live until a
+      # maintainer approves it on npmjs.com with 2FA.
+      npm stage publish --access public --tag "$DIST_TAG"
+
+      Y='\033[1;33m'; R='\033[1;31m'; C='\033[1;36m'; N='\033[0m'
+      LINE='################################################################################'
+      printf "\n${R}%s\n%s${N}\n" "$LINE" "$LINE"
+      printf "${R}##${N}\n"
+      printf "${R}##${N}   ${Y}ACTION REQUIRED: APPROVE THE RELEASE ON NPM${N}\n"
+      printf "${R}##${N}\n"
+      printf "${R}##${N}   ${Y}${PKG_NAME}@${PKG_VERSION}${N} (dist-tag: ${DIST_TAG}) is STAGED, NOT PUBLISHED.\n"
+      printf "${R}##${N}   It will not be installable until you approve it with 2FA:\n"
+      printf "${R}##${N}\n"
+      printf "${R}##${N}   ${C}https://www.npmjs.com/settings/${NPM_USER}/staged-packages${N}\n"
+      printf "${R}##${N}\n"
+      printf "${R}##${N}   or from a terminal:  npm stage list ${PKG_NAME}\n"
+      printf "${R}##${N}                        npm stage approve <stage-id>\n"
+      printf "${R}##${N}\n"
+      printf "${R}%s\n%s${N}\n\n" "$LINE" "$LINE"
+
+      # Exit 3 = "passed with warnings" (orange !) so the pipeline stands out
+      exit 3
+  allow_failure:
+    exit_codes: [3]
